@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react';
 import { RiskZone } from './types';
 import { motion, AnimatePresence } from 'framer-motion';
+import axios from 'axios'; // ⬅️ Add this line
 
 import Navbar from './components/Navbar';
 import Sidebar from './components/Sidebar';
@@ -31,6 +32,7 @@ function App() {
     temperature: 28
   });
 
+  // ✅ Dark mode toggle effect
   useEffect(() => {
     if (isDarkMode) {
       document.documentElement.classList.add('dark');
@@ -39,89 +41,110 @@ function App() {
     }
   }, [isDarkMode]);
 
-  const handleRegionSelect = async (region: Region) => {
-    setSelectedRegion(region);
-    setIsProcessing(true);
-    setPredictionData(null);
-    setSimulationData(null);
-    setActiveView('dashboard'); // Switch to dashboard to show processing
+  // ✅ FastAPI backend test connection
+  useEffect(() => {
+    axios.get('http://localhost:8000/api/test')
+      .then((res: { data: any }) => {
+  console.log('FastAPI connected:', res.data);
+})
+      .catch((err: Error) => {
+  console.error('FastAPI connection failed:', err.message);
+});
+;
+  }, []);
 
-    const steps: ProcessingStep[] = [
-      { id: 1, name: 'Loading DEM data (30m resolution)', status: 'pending', progress: 0 },
-      { id: 2, name: 'Processing weather data', status: 'pending', progress: 0 },
-      { id: 3, name: 'Analyzing LULC data', status: 'pending', progress: 0 },
-      { id: 4, name: 'Calculating slope & aspect', status: 'pending', progress: 0 },
-      { id: 5, name: 'Running ML prediction model', status: 'pending', progress: 0 },
-      { id: 6, name: 'Generating fire spread simulation', status: 'pending', progress: 0 }
-    ];
+const handleRegionSelect = async (region: Region) => {
+  setSelectedRegion(region);
+  setIsProcessing(true);
+  setPredictionData(null);
+  setSimulationData(null);
+  setActiveView('dashboard');
 
+  const steps: ProcessingStep[] = [
+    { id: 1, name: 'Loading DEM data (30m resolution)', status: 'pending', progress: 0 },
+    { id: 2, name: 'Processing weather data', status: 'pending', progress: 0 },
+    { id: 3, name: 'Analyzing LULC data', status: 'pending', progress: 0 },
+    { id: 4, name: 'Calculating slope & aspect', status: 'pending', progress: 0 },
+    { id: 5, name: 'Running ML prediction model', status: 'pending', progress: 0 },
+    { id: 6, name: 'Generating fire spread simulation', status: 'pending', progress: 0 }
+  ];
+
+  setProcessingSteps([...steps]);
+
+  for (let i = 0; i < steps.length; i++) {
+    await new Promise(resolve => setTimeout(resolve, 600 + Math.random() * 1000));
+    steps[i].status = 'processing';
     setProcessingSteps([...steps]);
 
-    for (let i = 0; i < steps.length; i++) {
-      await new Promise(resolve => setTimeout(resolve, 800 + Math.random() * 1200));
-      
-      steps[i].status = 'processing';
-      setProcessingSteps([...steps]);
-      
-      for (let progress = 0; progress <= 100; progress += 25) {
-        await new Promise(resolve => setTimeout(resolve, 80));
-        steps[i].progress = progress;
-        setProcessingSteps([...steps]);
-      }
-      
-      steps[i].status = 'completed';
+    for (let progress = 0; progress <= 100; progress += 25) {
+      await new Promise(resolve => setTimeout(resolve, 60));
+      steps[i].progress = progress;
       setProcessingSteps([...steps]);
     }
 
-    const mockPrediction: PredictionData = {
-      region: region.name,
-      timestamp: new Date(),
-      riskZones: generateMockRiskZones(region),
-      confidence: 0.87 + Math.random() * 0.1,
-      totalArea: region.area,
-      highRiskArea: region.area * (0.12 + Math.random() * 0.08),
-      moderateRiskArea: region.area * (0.20 + Math.random() * 0.10),
-      lowRiskArea: region.area * (0.55 + Math.random() * 0.15)
-    };
-
-    const mockSimulation: SimulationData = {
-      region: region.name,
-      timestamp: new Date(),
-      timeSteps: [1, 2, 3, 6, 12],
-      spreadData: generateMockSpreadData(region),
-      totalBurnedArea: [45, 115, 195, 420, 780],
-      spreadRate: [22, 32, 28, 35, 30]
-    };
-
-    setPredictionData(mockPrediction);
-    setSimulationData(mockSimulation);
-    setIsProcessing(false);
-  };
-
-  const generateMockRiskZones = (region: Region): RiskZone[] => {
-  const zones: RiskZone[] = [];
-  const centerLat = region.bounds.center[0];
-  const centerLng = region.bounds.center[1];
-
-  for (let i = 0; i < 25; i++) {
-    const rand = Math.random();
-    let risk: 'high' | 'moderate' | 'low';
-
-    if (rand > 0.6) risk = 'high';
-    else if (rand > 0.3) risk = 'moderate';
-    else risk = 'low';
-
-    zones.push({
-      id: i,
-      lat: centerLat + (Math.random() - 0.5) * 0.6,
-      lng: centerLng + (Math.random() - 0.5) * 0.6,
-      risk,
-      confidence: 0.65 + Math.random() * 0.35
-    });
+    steps[i].status = 'completed';
+    setProcessingSteps([...steps]);
   }
 
-  return zones;
+  try {
+    const response = await axios.get('http://localhost:8000/predict', {
+      params: { region: region.name }
+    });
+
+    const data = response.data;
+
+    const prediction: PredictionData = {
+      region: data.region,
+      timestamp: new Date(),
+      riskZones: generateMockRiskZones(region), // Still mocked unless you return geospatial zones
+      confidence: data.fire_prediction.confidence || 0.9,
+      totalArea: region.area,
+      highRiskArea: region.area * 0.2,
+      moderateRiskArea: region.area * 0.3,
+      lowRiskArea: region.area * 0.5
+    };
+
+    const simulation: SimulationData = {
+      region: data.region,
+      timestamp: new Date(),
+      timeSteps: [1, 2, 3, 6, 12],
+      spreadData: generateMockSpreadData(region), // Simulated unless backend returns full data
+      totalBurnedArea: data.simulation_result.totalBurnedArea || [50, 100, 180, 300, 500],
+      spreadRate: data.simulation_result.spreadRate || [20, 25, 30, 35, 40]
+    };
+
+    setPredictionData(prediction);
+    setSimulationData(simulation);
+  } catch (error) {
+    console.error('Prediction fetch failed:', (error as Error).message);
+  }
+
+  setIsProcessing(false);
 };
+  const generateMockRiskZones = (region: Region): RiskZone[] => {
+    const zones: RiskZone[] = [];
+    const centerLat = region.bounds.center[0];
+    const centerLng = region.bounds.center[1];
+
+    for (let i = 0; i < 25; i++) {
+      const rand = Math.random();
+      let risk: 'high' | 'moderate' | 'low';
+
+      if (rand > 0.6) risk = 'high';
+      else if (rand > 0.3) risk = 'moderate';
+      else risk = 'low';
+
+      zones.push({
+        id: i,
+        lat: centerLat + (Math.random() - 0.5) * 0.6,
+        lng: centerLng + (Math.random() - 0.5) * 0.6,
+        risk,
+        confidence: 0.65 + Math.random() * 0.35
+      });
+    }
+
+    return zones;
+  };
 
   const generateMockSpreadData = (region: Region) => {
     const spreadData: { [key: number]: any[] } = {};
@@ -205,35 +228,29 @@ function App() {
   };
 
   return (
-  <div className={`min-h-screen transition-colors duration-300 ${isDarkMode ? 'dark bg-gray-900' : 'bg-gray-50'}`}>
-    {/* Navbar is fixed */}
-    <Navbar isDarkMode={isDarkMode} onThemeToggle={setIsDarkMode} />
+    <div className={`min-h-screen transition-colors duration-300 ${isDarkMode ? 'dark bg-gray-900' : 'bg-gray-50'}`}>
+      <Navbar isDarkMode={isDarkMode} onThemeToggle={setIsDarkMode} />
 
-    {/* This div adds top padding to avoid overlay from fixed navbar */}
-    <div className="pt-20 flex">
-      {/* Sidebar */}
-      <Sidebar activeView={activeView} onViewChange={setActiveView} />
+      <div className="pt-20 flex">
+        <Sidebar activeView={activeView} onViewChange={setActiveView} />
 
-      {/* Main Content */}
-      <main className="flex-1 ml-64 p-6">
-        <AnimatePresence mode="wait">
-          <motion.div
-            key={activeView}
-            initial={{ opacity: 0, y: 20 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: -20 }}
-            transition={{ duration: 0.3 }}
-            className="h-full"
-          >
-            {renderActiveView()}
-          </motion.div>
-        </AnimatePresence>
-      </main>
+        <main className="flex-1 ml-64 p-6">
+          <AnimatePresence mode="wait">
+            <motion.div
+              key={activeView}
+              initial={{ opacity: 0, y: 20 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -20 }}
+              transition={{ duration: 0.3 }}
+              className="h-full"
+            >
+              {renderActiveView()}
+            </motion.div>
+          </AnimatePresence>
+        </main>
+      </div>
     </div>
-  </div>
-);
-
-  
+  );
 }
 
 export default App;
